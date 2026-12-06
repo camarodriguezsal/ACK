@@ -1,6 +1,11 @@
 package com.example.ops.util
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import com.example.ops.ui.theme.LocalOpsExtendedColors
+import com.example.ops.ui.theme.OpsExtendedColors
+
+private val SERVICE_NAME_REGEX = Regex("^P[1-5][:\\-\\s]+(.+)", RegexOption.IGNORE_CASE)
 
 fun priorityFromTitle(title: String): String? = when {
     title.startsWith("P1", ignoreCase = true) -> "P1"
@@ -11,16 +16,21 @@ fun priorityFromTitle(title: String): String? = when {
     else -> null
 }
 
-fun priorityColor(title: String): Color = when (priorityFromTitle(title)) {
-    "P1" -> Color(0xFFB71C1C)
-    "P2" -> Color(0xFFF57F17)
-    "P3" -> Color(0xFF1565C0)
-    "P4" -> Color(0xFF2E7D32)
-    "P5" -> Color(0xFF546E7A)
-    else -> Color(0xFF546E7A)
-}
+fun OpsExtendedColors.priorityColorFor(titleOrPriority: String): Color =
+    when (priorityFromTitle(titleOrPriority)) {
+        "P1" -> priorityP1
+        "P2" -> priorityP2
+        "P3" -> priorityP3
+        "P4" -> priorityP4
+        "P5" -> priorityP5
+        else -> priorityP5
+    }
+
+@Composable
+fun priorityColor(titleOrPriority: String): Color =
+    LocalOpsExtendedColors.current.priorityColorFor(titleOrPriority)
 
 fun serviceNameFromTitle(title: String): String {
-    val match = Regex("^P[1-5][:\\-\\s]+(.+)", RegexOption.IGNORE_CASE).find(title)
+    val match = SERVICE_NAME_REGEX.find(title)
     return (match?.groupValues?.get(1) ?: title).trim().take(30)
 }

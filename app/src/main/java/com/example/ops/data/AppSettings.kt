@@ -1,5 +1,7 @@
 package com.example.ops.data
 
+import com.example.ops.ui.theme.ThemeMode
+
 data class AppSettings(
     val isEnabled: Boolean,
     val isRandomMode: Boolean,
@@ -12,5 +14,6 @@ data class AppSettings(
     val delaySeconds: Int,
     val randomDelayEnabled: Boolean,
     val randomDelayMinSeconds: Int,
-    val randomDelayMaxSeconds: Int
+    val randomDelayMaxSeconds: Int,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM
 )

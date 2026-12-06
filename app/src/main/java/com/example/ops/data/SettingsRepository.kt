@@ -1,6 +1,7 @@
 package com.example.ops.data
 
 import android.content.Context
+import com.example.ops.ui.theme.ThemeMode
 
 class SettingsRepository(context: Context) {
 
@@ -59,6 +60,13 @@ class SettingsRepository(context: Context) {
         get() = prefs.getInt(KEY_RANDOM_DELAY_MAX, 30)
         set(value) { prefs.edit().putInt(KEY_RANDOM_DELAY_MAX, value).apply() }
 
+    var themeMode: ThemeMode
+        get() {
+            val raw = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
+            return ThemeMode.entries.firstOrNull { it.name == raw } ?: ThemeMode.SYSTEM
+        }
+        set(value) { prefs.edit().putString(KEY_THEME_MODE, value.name).apply() }
+
     companion object {
         private const val PREFS_NAME = "ops_settings"
         private const val KEY_ENABLED = "enabled"
@@ -73,5 +81,6 @@ class SettingsRepository(context: Context) {
         private const val KEY_RANDOM_DELAY_ENABLED = "random_delay_enabled"
         private const val KEY_RANDOM_DELAY_MIN = "random_delay_min"
         private const val KEY_RANDOM_DELAY_MAX = "random_delay_max"
+        private const val KEY_THEME_MODE = "theme_mode"
     }
 }

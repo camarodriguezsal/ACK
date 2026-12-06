@@ -2,6 +2,7 @@ package com.example.ops.data
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
@@ -9,6 +10,9 @@ import kotlinx.coroutines.flow.Flow
 interface NotificationDao {
     @Insert
     suspend fun insert(entity: NotificationEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entities: List<NotificationEntity>)
 
     @Query("SELECT * FROM notifications ORDER BY timestamp DESC")
     fun getAllOrderedByDate(): Flow<List<NotificationEntity>>

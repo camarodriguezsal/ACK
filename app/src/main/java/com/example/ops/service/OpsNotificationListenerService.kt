@@ -8,22 +8,28 @@ import android.util.Log
 import com.example.ops.data.NotificationDatabase
 import com.example.ops.data.NotificationEntity
 import com.example.ops.data.SettingsRepository
+import com.example.ops.widget.OpsWidget
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Calendar
 import kotlin.random.Random
 
 class OpsNotificationListenerService : NotificationListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val dbMutex = Mutex()
     private val priorityRegex = Regex("^P[1-5].*", RegexOption.IGNORE_CASE)
+    private val dao by lazy { NotificationDatabase.getInstance(applicationContext).notificationDao() }
     private lateinit var settings: SettingsRepository
 
     override fun onCreate() {
@@ -90,7 +96,7 @@ class OpsNotificationListenerService : NotificationListenerService() {
             val start = settings.scheduleStartHour
             val end = settings.scheduleEndHour
             val inRange = if (start <= end) hour in start until end
-                          else hour >= start || hour < end
+            else hour >= start || hour < end
             if (!inRange || dayOfWeek !in settings.scheduleActiveDays) {
                 Log.d(TAG, "Outside guard schedule — skipping")
                 return
@@ -109,35 +115,43 @@ class OpsNotificationListenerService : NotificationListenerService() {
         }
 
         val notifKey = sbn.key
+        val postTime = sbn.postTime
+        val packageName = sbn.packageName
 
         scope.launch {
-            val dao = NotificationDatabase.getInstance(applicationContext).notificationDao()
-
-            val alreadyExists = dao.countByTimestampAndPackage(sbn.postTime, sbn.packageName) > 0
-            if (!alreadyExists) {
-                val previous = dao.findRecentDuplicate(
-                    sbn.packageName, title, body, sbn.postTime - DUPLICATE_WINDOW_MS
-                )
-                when {
-                    previous == null -> dao.insert(
-                        NotificationEntity(
-                            title = title,
-                            body = body,
-                            packageName = sbn.packageName,
-                            timestamp = sbn.postTime,
-                            ackTriggered = false,
-                            source = source
-                        )
+            val unreadCountAfterInsert = dbMutex.withLock {
+                val alreadyExists = dao.countByTimestampAndPackage(postTime, packageName) > 0
+                if (!alreadyExists) {
+                    val previous = dao.findRecentDuplicate(
+                        packageName, title, body, postTime - DUPLICATE_WINDOW_MS
                     )
-                    sbn.postTime > previous.timestamp -> {
-                        Log.d(TAG, "Repeated alert \"$title\" — updating existing entry")
-                        dao.updateAsRepeated(previous.id, sbn.postTime)
+                    when {
+                        previous == null -> dao.insert(
+                            NotificationEntity(
+                                title = title,
+                                body = body,
+                                packageName = packageName,
+                                timestamp = postTime,
+                                ackTriggered = false,
+                                source = source
+                            )
+                        )
+                        postTime > previous.timestamp -> {
+                            Log.d(TAG, "Repeated alert \"$title\" — updating existing entry")
+                            dao.updateAsRepeated(previous.id, postTime)
+                        }
+                        else -> Log.d(TAG, "Older copy of already tracked alert \"$title\" — ignoring")
                     }
-                    else -> Log.d(TAG, "Older copy of already tracked alert \"$title\" — ignoring")
+                    dao.getUnreadCountOnce()
+                } else {
+                    Log.d(TAG, "Skipping duplicate notification: \"$title\"")
+                    null
                 }
-                LocalNotificationManager.postUnreadBadge(applicationContext, dao.getUnreadCountOnce())
-            } else {
-                Log.d(TAG, "Skipping duplicate notification: \"$title\"")
+            }
+
+            if (unreadCountAfterInsert != null) {
+                LocalNotificationManager.postUnreadBadge(applicationContext, unreadCountAfterInsert)
+                OpsWidget.updateAll(applicationContext)
             }
 
             when {
@@ -158,7 +172,7 @@ class OpsNotificationListenerService : NotificationListenerService() {
                 try {
                     ackAction.actionIntent.send()
                     Log.d(TAG, "ACK triggered for \"$title\" ($source)")
-                    dao.markAckTriggered(sbn.postTime, title)
+                    dao.markAckTriggered(postTime, title)
                 } catch (_: PendingIntent.CanceledException) {
                     Log.w(TAG, "ACK PendingIntent cancelled for \"$title\"")
                 }
@@ -166,7 +180,9 @@ class OpsNotificationListenerService : NotificationListenerService() {
                 try {
                     cancelNotification(notifKey)
                     Log.d(TAG, "$source notification dismissed for \"$title\" (no ACK action available)")
-                    dao.markAckTriggered(sbn.postTime, title)
+                    dao.markAckTriggered(postTime, title)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Could not dismiss $source notification for \"$title\": ${e.message}")
                 }
